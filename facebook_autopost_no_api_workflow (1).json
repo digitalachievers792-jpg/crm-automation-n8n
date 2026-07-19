@@ -1,0 +1,192 @@
+{
+  "name": "Facebook Auto-Post (No API - Local Generator)",
+  "nodes": [
+    {
+      "id": "morningTrigger",
+      "name": "10 AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "nightTrigger",
+      "name": "10 PM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 22 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tagMorning",
+      "name": "Set Run Tag (Morning)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "runTag",
+              "value": "={{ 'morning-' + $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tagNight",
+      "name": "Set Run Tag (Night)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        460,
+        460
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "runTag",
+              "value": "={{ 'night-' + $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "generate",
+      "name": "Generate Post (CRM/AI/Web Dev)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        330
+      ],
+      "parameters": {
+        "jsCode": "\nconst openings = [\n  \"Automation is not just about saving time, it is about giving your business room to grow without adding more manual work.\",\n  \"Over the past 2+ years I have helped businesses automate their CRM, sales, and lead follow-up systems from the ground up.\",\n  \"A messy CRM costs more leads than most businesses realize, and fixing that is exactly what I specialize in.\",\n  \"Whether it is GoHighLevel, HubSpot, or Zoho, the goal is always the same: less manual work, more closed deals.\",\n  \"From lead intake to follow-up to reporting, every step of your sales process can be automated end-to-end.\",\n  \"AI and automation are no longer optional extras, they are what separates businesses that scale from ones that stay stuck.\",\n];\n\nconst middles = [\n  \"I build complete CRM automation systems using GoHighLevel, HubSpot, and Zoho CRM, covering lead management, pipeline optimization, and email & SMS automation.\",\n  \"My work includes n8n and Python workflows for data extraction, lead generation, and process automation, plus full-stack web development with Node.js, Express, and MongoDB.\",\n  \"Recent projects include a complete HubSpot automation system with lead scoring and a sales dashboard, an end-to-end CRM automation engine in n8n, and an AI-powered fraud detection system with 97%+ accuracy.\",\n  \"I take on projects across CRM automation, AI-based systems, and full-stack websites, handling everything from workflow design to integration with tools like Zapier, Make.com, Twilio, and Slack.\",\n  \"Every automation I build is designed around the client's actual sales process, not a generic template, so it fits how the business really works.\",\n  \"From funnel and landing page creation to appointment booking automation, the systems I build are meant to run quietly in the background while the business focuses on closing deals.\",\n];\n\nconst trusts = [\n  \"I am happy to walk you through past projects and how the systems were built before you commit to anything.\",\n  \"Clients typically come back for more automation work once they see how much manual effort it removes.\",\n  \"I keep communication simple and direct, from the first message to final delivery and support after that.\",\n  \"If you are not sure what needs automating, I am glad to take a quick look at your current setup and suggest where to start.\",\n  \"My focus is always practical results, systems that actually get used, not just impressive on paper.\",\n];\n\nconst closings = [\n  \"If you want to automate your CRM or build a custom system, message me on WhatsApp at +923276629845.\",\n  \"For CRM automation, AI, or web development projects, reach out on WhatsApp: +923276629845.\",\n  \"Feel free to contact me on WhatsApp at +923276629845 to discuss your project requirements.\",\n  \"You can reach me directly on WhatsApp at +923276629845 to get started.\",\n];\n\nfunction pick(arr, usedSet) {\n  let choice;\n  let tries = 0;\n  do {\n    choice = arr[Math.floor(Math.random() * arr.length)];\n    tries++;\n  } while (usedSet.has(choice) && tries < 10);\n  usedSet.add(choice);\n  return choice;\n}\n\nconst used = new Set();\nconst opening = pick(openings, used);\nconst middle = pick(middles, used);\nconst trust = pick(trusts, used);\nconst closing = pick(closings, used);\n\nconst paragraphs = Math.random() > 0.5\n  ? [opening + \" \" + middle, trust + \" \" + closing]\n  : [opening, middle + \" \" + trust, closing];\n\nconst postText = paragraphs.join(\"\\n\\n\");\n\nreturn [{ json: { postText, runTag: $json.runTag } }];\n"
+      }
+    },
+    {
+      "id": "postFacebook",
+      "name": "Post to Facebook Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        330
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v19.0/YOUR_FACEBOOK_PAGE_ID/feed",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{$json.postText}}"
+            },
+            {
+              "name": "access_token",
+              "value": "YOUR_FACEBOOK_PAGE_ACCESS_TOKEN"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "10 AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Run Tag (Morning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10 PM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Run Tag (Night)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Run Tag (Morning)": {
+      "main": [
+        [
+          {
+            "node": "Generate Post (CRM/AI/Web Dev)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Run Tag (Night)": {
+      "main": [
+        [
+          {
+            "node": "Generate Post (CRM/AI/Web Dev)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Post (CRM/AI/Web Dev)": {
+      "main": [
+        [
+          {
+            "node": "Post to Facebook Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

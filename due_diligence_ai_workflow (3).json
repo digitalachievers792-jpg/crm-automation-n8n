@@ -1,0 +1,866 @@
+{
+  "name": "AI Due Diligence Data Room Review (Groq + OCR.space)",
+  "nodes": [
+    {
+      "id": "trg",
+      "name": "New File in Data Room",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        380
+      ],
+      "parameters": {
+        "event": "fileCreated",
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "YOUR_DATA_ROOM_FOLDER_ID",
+          "mode": "id"
+        },
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GOOGLE_DRIVE_CRED_ID",
+          "name": "Google Drive - Data Room"
+        }
+      }
+    },
+    {
+      "id": "download",
+      "name": "Download File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        440,
+        380
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{$json.id}}",
+          "mode": "id"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GOOGLE_DRIVE_CRED_ID",
+          "name": "Google Drive - Data Room"
+        }
+      }
+    },
+    {
+      "id": "routeType",
+      "name": "Route by File Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        660,
+        380
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.mimeType}}",
+                    "rightValue": "application/pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PDF"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.mimeType}}",
+                    "rightValue": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DOCX"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.mimeType}}",
+                    "rightValue": ".+",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "IMAGE_OTHER"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "2"
+        }
+      }
+    },
+    {
+      "id": "extractPdf",
+      "name": "Extract Text (Native PDF)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        240
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data"
+      }
+    },
+    {
+      "id": "checkTextQuality",
+      "name": "Check Extracted Text Length",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        240
+      ],
+      "parameters": {
+        "jsCode": "const text = ($json.text || '').trim();\nreturn [{ json: { ...$json, extractedText: text, textLength: text.length, likelyScanned: text.length < 200 } }];"
+      }
+    },
+    {
+      "id": "ifLikelyScanned",
+      "name": "Text Too Short? (Likely Scanned)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.likelyScanned}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "ocrRequest",
+      "name": "OCR.space - Extract Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ocr.space/parse/image",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_OCRSPACE_API_KEY"
+            },
+            {
+              "name": "OCREngine",
+              "value": "2"
+            },
+            {
+              "name": "isOverlayRequired",
+              "value": "true"
+            },
+            {
+              "name": "base64Image",
+              "value": "={{$json.base64Image}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OCRSPACE_API_CRED_ID",
+          "name": "OCR.space API Key"
+        }
+      }
+    },
+    {
+      "id": "parseOcr",
+      "name": "Parse OCR Result + Confidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const r = $json;\nconst parsed = r.ParsedResults && r.ParsedResults[0] ? r.ParsedResults[0] : {};\nconst text = (parsed.ParsedText || '').trim();\nconst confidence = parsed.TextOverlay && parsed.TextOverlay.Lines && parsed.TextOverlay.Lines.length\n  ? (parsed.TextOverlay.Lines.reduce((s,l)=>s+((l.Words||[]).reduce((s2,w)=>s2+(w.WordConfidence||0),0)),0) /\n     Math.max(1, parsed.TextOverlay.Lines.reduce((s,l)=>s+((l.Words||[]).length),0)))\n  : 0;\nreturn [{ json: { extractedText: text, ocrConfidence: confidence } }];"
+      }
+    },
+    {
+      "id": "ifLowConfidence",
+      "name": "Confidence Below Threshold?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.ocrConfidence}}",
+              "rightValue": 80,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "alertLowConf",
+      "name": "Slack Alert: Low OCR Confidence",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        660
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#due-diligence-alerts",
+          "mode": "name"
+        },
+        "text": "=Low OCR confidence ({{$json.ocrConfidence}}%) on a data room document — needs manual review before it can be trusted."
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "SLACK_CRED_ID",
+          "name": "Slack - DD Alerts"
+        }
+      }
+    },
+    {
+      "id": "groqExtract",
+      "name": "Groq - Classify & Extract Document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"llama-3.3-70b-versatile\",\n  temperature: 0.2,\n  messages: [\n    { role: \"system\", content: \"You are a due diligence document classifier and extractor. Given the raw text of ONE data-room document, do two things:\\n1. Classify the document type (choose one): cap_table, safe_note, ip_assignment, board_resolution, employment_agreement, financial_statement, other.\\n2. Extract the key structured facts relevant to that type as JSON \\u2014 for example, for a cap_table extract shareholder names and ownership percentages (and whether they sum to 100); for a safe_note extract valuation cap, discount, and investor name; for ip_assignment extract whether it is signed and by whom; for board_resolution extract approved terms and dates.\\n\\nReturn ONLY valid JSON in this exact shape, no explanation, no markdown:\\n{\\n  \\\"documentType\\\": \\\"...\\\",\\n  \\\"fileName\\\": \\\"...\\\",\\n  \\\"summary\\\": \\\"...\\\",\\n  \\\"extractedFacts\\\": { ... },\\n  \\\"flags\\\": [\\\"any obvious issue you notice in THIS document alone, e.g. missing signature\\\"]\\n}\" },\n    { role: \"user\", content: \"File name: \" + $json.name + \"\\n\\nDocument text:\\n\" + $json.extractedText }\n  ]\n}) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GROQ_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "parseExtract",
+      "name": "Parse Extraction JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const raw = $json.choices[0].message.content;\nconst cleaned = raw.replace(/```json|```/g, '').trim();\nconst data = JSON.parse(cleaned);\nreturn [{ json: data }];"
+      }
+    },
+    {
+      "id": "logToSheet",
+      "name": "Append to Extracted Documents Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2420,
+        400
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Extracted Documents",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - Data Room"
+        }
+      }
+    },
+    {
+      "id": "getAllExtracted",
+      "name": "Get All Extracted Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        400
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Extracted Documents",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets - Data Room"
+        }
+      }
+    },
+    {
+      "id": "aggregate",
+      "name": "Aggregate Rows into One JSON Array",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nreturn [{ json: { allDocuments: rows } }];"
+      }
+    },
+    {
+      "id": "groqCrossRef",
+      "name": "Groq - Cross-Reference Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"llama-3.3-70b-versatile\",\n  temperature: 0.2,\n  messages: [\n    { role: \"system\", content: \"You are a senior due diligence analyst. You will receive a JSON array of extracted facts from every document in a single data room (cap tables, SAFEs, IP assignments, board resolutions, financials, etc).\\n\\nCross-reference these documents against each other and identify inconsistencies that would normally take hours of manual review to find, such as:\\n- Cap table ownership percentages that do not sum to 100%\\n- SAFE note terms that do not match what the board resolution approved\\n- IP assignments that are missing signatures\\n- Financial figures that do not match across documents\\n- Vesting schedules that conflict between documents\\n\\nReturn ONLY valid JSON in this exact shape, no explanation, no markdown:\\n{\\n  \\\"hasIssues\\\": true or false,\\n  \\\"issues\\\": [\\n    { \\\"severity\\\": \\\"high|medium|low\\\", \\\"description\\\": \\\"...\\\", \\\"documentsInvolved\\\": [\\\"...\\\"] }\\n  ]\\n}\" },\n    { role: \"user\", content: JSON.stringify($json.allDocuments) }\n  ]\n}) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GROQ_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "parseCrossRef",
+      "name": "Parse Cross-Reference JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const raw = $json.choices[0].message.content;\nconst cleaned = raw.replace(/```json|```/g, '').trim();\nconst data = JSON.parse(cleaned);\nreturn [{ json: data }];"
+      }
+    },
+    {
+      "id": "ifHasIssues",
+      "name": "Any Issues Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.hasIssues}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "slackAlertIssues",
+      "name": "Slack Alert: Inconsistencies Found",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        300
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#due-diligence-alerts",
+          "mode": "name"
+        },
+        "text": "=Due diligence cross-check found issues:\n{{$json.issues.map(i => '- [' + i.severity + '] ' + i.description).join('\\n')}}"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "SLACK_CRED_ID",
+          "name": "Slack - DD Alerts"
+        }
+      }
+    },
+    {
+      "id": "emailAlertIssues",
+      "name": "Email Deal Lead: Inconsistencies Found",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3740,
+        460
+      ],
+      "parameters": {
+        "sendTo": "deal.lead@example.com",
+        "subject": "Due Diligence Alert: Inconsistencies Found in Data Room",
+        "message": "=The automated cross-reference check found the following issues:<br><br>{{$json.issues.map(i => '[' + i.severity + '] ' + i.description).join('<br>')}}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CRED_ID",
+          "name": "Gmail - Deal Team"
+        }
+      }
+    },
+    {
+      "id": "noIssues",
+      "name": "No Issues - Log Clean",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        560
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "prepBase64",
+      "name": "Prepare Base64 Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        660
+      ],
+      "parameters": {
+        "jsCode": "const binaryData = $binary.data;\nif (!binaryData) {\n  throw new Error('No binary data found under property \"data\". Check the previous node output.');\n}\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst base64 = buffer.toString('base64');\nconst mimeType = binaryData.mimeType || 'image/jpeg';\nreturn [{ json: { base64Image: 'data:' + mimeType + ';base64,' + base64, fileName: binaryData.fileName || $json.name } }];"
+      }
+    },
+    {
+      "id": "extractDocx",
+      "name": "Extract Text (Word .docx)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        420
+      ],
+      "parameters": {
+        "operation": "docx",
+        "binaryPropertyName": "data"
+      }
+    },
+    {
+      "id": "standardizeDocx",
+      "name": "Standardize Docx Text Field",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const text = ($json.text || '').trim();\nreturn [{ json: { ...$json, extractedText: text } }];"
+      }
+    }
+  ],
+  "connections": {
+    "New File in Data Room": {
+      "main": [
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File": {
+      "main": [
+        [
+          {
+            "node": "Route by File Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by File Type": {
+      "main": [
+        [
+          {
+            "node": "Extract Text (Native PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Text (Word .docx)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Base64 Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text (Native PDF)": {
+      "main": [
+        [
+          {
+            "node": "Check Extracted Text Length",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Extracted Text Length": {
+      "main": [
+        [
+          {
+            "node": "Text Too Short? (Likely Scanned)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Too Short? (Likely Scanned)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Base64 Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Groq - Classify & Extract Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR.space - Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Parse OCR Result + Confidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse OCR Result + Confidence": {
+      "main": [
+        [
+          {
+            "node": "Confidence Below Threshold?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidence Below Threshold?": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert: Low OCR Confidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Groq - Classify & Extract Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq - Classify & Extract Document": {
+      "main": [
+        [
+          {
+            "node": "Parse Extraction JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Extraction JSON": {
+      "main": [
+        [
+          {
+            "node": "Append to Extracted Documents Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Extracted Documents Sheet": {
+      "main": [
+        [
+          {
+            "node": "Get All Extracted Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Extracted Rows": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Rows into One JSON Array",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Rows into One JSON Array": {
+      "main": [
+        [
+          {
+            "node": "Groq - Cross-Reference Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq - Cross-Reference Analysis": {
+      "main": [
+        [
+          {
+            "node": "Parse Cross-Reference JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Cross-Reference JSON": {
+      "main": [
+        [
+          {
+            "node": "Any Issues Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Issues Found?": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert: Inconsistencies Found",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Deal Lead: Inconsistencies Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Issues - Log Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Base64 Image": {
+      "main": [
+        [
+          {
+            "node": "OCR.space - Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text (Word .docx)": {
+      "main": [
+        [
+          {
+            "node": "Standardize Docx Text Field",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Standardize Docx Text Field": {
+      "main": [
+        [
+          {
+            "node": "Groq - Classify & Extract Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
